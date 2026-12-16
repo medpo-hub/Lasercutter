@@ -51,11 +51,17 @@ select{display:block;width:100%;margin-top:5px;padding:10px;border:1px solid #46
 </svg><div><small>02 / Vektoriséierung</small><h1>DXF-Konverter</h1><p>Wandel e Logo oder eng Zeechnung a Konturen ëm. Kontrolléier se an der Virschau an exportéier se als DXF.</p><button id="openDX">Bild an DXF ëmwandelen <span>→</span></button></div></article>
 </div>
 <div hidden id="editor"><nav><button id="back">← Startsäit</button><h1>Lee / Schiefer</h1></nav>
-<div class="row"><small>RDWORKS · REFERENZ</small><b>450 mm/s</b><b>20 %</b><span>Intervall 0,10 mm</span><span>Scan Mode · X Swing</span><span>1 Duerchgang</span></div>
+<div class="row"><small>RDWORKS · REFERENZ</small><b>450 mm/s</b><b>20 %</b><span id="scanStep">Intervall 0,10 mm</span><span>Scan Mode · X Swing</span><span>1 Duerchgang</span></div>
 <main><aside>
 <input hidden id="file" type="file" accept="image/jpeg,image/png,image/webp">
 <button id="choose">＋ Foto auswielen</button>
 <label>Breet (mm)<input type="number" id="mm" min="1" max="500" step=".1" value="100"></label>
+<label>Opléisung<select id="resolution">
+<option value="auto">Automatesch · recommandéiert</option>
+<option value="125">Séier · 203 DPI · 0,125 mm</option>
+<option value="100">Standard · 254 DPI · 0,10 mm</option>
+<option value="80">Fein · 318 DPI · 0,08 mm</option></select></label>
+<p id="advice" role="status" style="color:#8ce4ca">Wiel eng Foto fir eng Recommandatioun.</p>
 <label>Hellegkeet <output>0</output><input type="range" min="-50" max="50" value="0" id="light"></label>
 <label>Kontrast <output>100</output><input type="range" min="40" max="170" value="100" id="contrast"></label>
 <label>Form vum Rand<select id="shape">
@@ -66,7 +72,7 @@ select{display:block;width:100%;margin-top:5px;padding:10px;border:1px solid #46
 <label>Vertikal <output>0</output><input type="range" min="-100" max="100" value="0" id="py"></label></details>
 <label>Mëlle Rand (%) <output>8</output><input type="range" min="0" max="30" value="8" id="edge"></label>
 <button id="save" disabled>BMP eroflueden ↓</button>
-<p>1 Bit · 254 DPI · Scho gerastert an invertéiert.<br><br>Vitesse a Leeschtung sinn Orientéierungswäerter. Kontrolléier d’Moossen an invertéier d’Bild net nach eng Kéier.</p>
+<p>1 Bit · <span id="dpiLabel">254 DPI</span> · Scho gerastert an invertéiert.<br><br>Iwwerhuel den ugewisenen Intervall am RDWorks. Test Vitesse a Leeschtung op engem Reschtstéck, besonnesch wann den Intervall ännert. Kontrolléier d’Moossen an invertéier d’Bild net nach eng Kéier.</p>
 </aside><section><canvas hidden id="view"></canvas><div id="info" role="status">Zéi deng Foto heihinner<br><small>JPG · PNG · WEBP</small></div></section></main>
 <p>D’Virschau simuléiert d’Gravur op däischterer Lee. Deng Foto bleift op dësem Apparat.</p>
 </div>
@@ -92,6 +98,7 @@ async function openPhoto(file){
  $('file').value='';
  const token=++version;
  photo?.close();photo=null;canvas.hidden=true;$('save').disabled=true;
+ $('advice').textContent='';
  $('info').textContent='Foto gëtt gelueden …';
  try{
   const bitmap=await createImageBitmap(file);
@@ -121,13 +128,33 @@ function inset(shape,x,y,w,h){
  default:return Math.min(x/w,1-x/w,y/h,1-y/h);
  }
 }
+let stepMM=0.1;
+$('resolution').onchange=render;
+function resolutionPlan(width,ratio,zoom,sw,sh,choice){
+ const native=Math.min(sw/width,sh/(width*ratio))/zoom;
+ const options=[80,100,125].map(microns=>{
+  const step=microns/1000,w=Math.round(width/step),h=Math.round(w*ratio);
+  return {step,w,h,valid:w>0&&h>0&&h<=8000&&w*h<=12000000&&h*step<=800};
+ });
+ const best=options.find(o=>o.valid&&native*o.step>=1-1e-8)||options.slice().reverse().find(o=>o.valid)||options[2];
+ return {best,native,selected:choice==='auto'?best:options.find(o=>Math.round(o.step*1000)===+choice)};
+}
 function render(){
  if(!photo)return;
  const shape=$('shape').value;
- const w=Math.round(10*$('mm').value),h=['round','heart','tri'].includes(shape)?w:shape==='hex'?Math.round(w*Math.sqrt(3)/2):Math.round(w*photo.height/photo.width);
- if(!$('mm').validity.valid||!w||!h||h>8000||w*h>12000000){
+ $('save').disabled=true;
+ const ratio=['round','heart','tri'].includes(shape)?1:shape==='hex'?Math.sqrt(3)/2:photo.height/photo.width;
+ const {best,native,selected}=resolutionPlan(+$('mm').value,ratio,$('zoom').value/100,photo.width,photo.height,$('resolution').value);
+ const {w,h,step}=selected;
+ stepMM=step;
+ const interval=step.toFixed(step===.125?3:2).replace('.',',');
+ $('scanStep').textContent='Intervall '+interval+' mm';
+ $('dpiLabel').textContent=Math.round(25.4/step)+' DPI';
+ $('advice').textContent='';
+ if(!$('mm').validity.valid||!selected.valid){
   canvas.hidden=true;$('info').textContent='Wiel eng Breet vun 1 bis 500 mm mat maximal 12 Megapixel an 800 mm Héicht.';return
  }
+ $('advice').textContent='Ausschnëtt: '+Math.round(native*25.4)+' DPI · Virschlag: '+Math.round(25.4/best.step)+' DPI. RDWorks: '+interval+' mm.'+(native*step<.99999?' D’Bild gëtt vergréissert. Eng méi kleng Breet oder manner Zoom erhält méi Detailer pro mm.':'');
  canvas.width=w;canvas.height=h;
  ctx.fillStyle='black';ctx.fillRect(0,0,w,h);ctx.imageSmoothingQuality='high';const scale=Math.max(w/photo.width,h/photo.height)*$('zoom').value/100;
  const dw=photo.width*scale,dh=photo.height*scale;
@@ -153,7 +180,7 @@ function render(){
  bytes=new Uint8Array(62+stride*h);
  const header=new DataView(bytes.buffer);
  bytes.set([66,77]);
- for(const [offset,value] of [[2,bytes.length],[10,62],[14,40],[18,w],[22,h],[26,65537],[34,stride*h],[38,10000],[42,10000],[46,2],[50,2],[58,0xffffff]])header.setUint32(offset,value,true);
+ for(const [offset,value] of [[2,bytes.length],[10,62],[14,40],[18,w],[22,h],[26,65537],[34,stride*h],[38,Math.round(1000/step)],[42,Math.round(1000/step)],[46,2],[50,2],[58,0xffffff]])header.setUint32(offset,value,true);
  bytes.fill(255,62);
  const clamp=v=>Math.min(1,Math.max(0,v)),err=new Float32Array((w+4)*2);
  for(let y=0;y<h;y++){
@@ -175,13 +202,13 @@ function render(){
   }
  }
  ctx.putImageData(frame,0,0);canvas.hidden=false;
- $('info').textContent=w/10+' × '+h/10+' mm · '+w+' × '+h+' px';
+ $('info').textContent=+(w*step).toFixed(3)+' × '+ +(h*step).toFixed(3)+' mm · '+w+' × '+h+' px';
  $('save').disabled=false;
 }
 $('save').onclick=()=>{
  const link=document.createElement('a');
  link.href=URL.createObjectURL(new Blob([bytes],{type:'image/bmp'}));
- link.download=filename+'_'+$('shape').value+'_'+canvas.width/10+'x'+canvas.height/10+'.bmp';
+ link.download=filename+'_'+$('shape').value+'_'+Number((canvas.width*stepMM).toFixed(3))+'x'+Number((canvas.height*stepMM).toFixed(3))+'_'+Math.round(25.4/stepMM)+'dpi_'+Math.round(stepMM*1000)+'um.bmp';
  link.click();setTimeout(()=>URL.revokeObjectURL(link.href),30000);
 };
 </script><div id="dxf" hidden>
