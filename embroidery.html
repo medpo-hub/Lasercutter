@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="lb"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Lasercutter · Stickerei</title>
+<style>
+*{box-sizing:border-box}body{margin:3vw auto;padding:0 4vw;max-width:1220px;background:#101516;color:#ecf4f2;font:16px/1.5 system-ui}header,nav,.stats{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}header{padding-bottom:18px;border-bottom:1px solid #364344;margin-bottom:26px}header b{font-size:21px}header b:before{content:'✳';color:#ffb350;margin-right:10px}small{color:#8ce4ca;letter-spacing:.07em}nav h1{font-size:30px;margin:0}a,button,input,select{font:inherit}a,button{display:inline-block;background:#26363b;color:white;padding:12px;border:1px solid #46565a;border-radius:9px;text-decoration:none;cursor:pointer;font-weight:650}button:hover,a:hover{border-color:#81e7c7}button:disabled{opacity:.4;cursor:default}main{display:grid;grid-template-columns:310px minmax(0,1fr);gap:20px;margin-top:20px}aside,section{background:#1b2529;border:1px solid #354449;border-radius:16px;padding:22px;min-width:0}label{display:block;margin:12px 0}input[type=number],select{display:block;width:100%;margin-top:5px;padding:10px;background:#26363b;color:white;border:1px solid #46565a;border-radius:8px}input[type=range]{width:100%;accent-color:#81e7c7}input[type=checkbox]{accent-color:#81e7c7}button{width:100%}#save{background:#ffbc65;color:#171c1e;border:none}p{color:#b6c8cc;font-size:14px}output{float:right;color:#8ce4ca}section{display:flex;flex-direction:column;gap:14px;align-items:center;justify-content:center;min-height:320px;background:#141d20}canvas{width:100%;height:auto;max-height:65vh;object-fit:contain;touch-action:pan-y}.stats{background:#222e31;padding:14px 18px;border-radius:12px;margin:16px 0;color:#ffbf70}.stats span{white-space:nowrap}#message{color:#8ce4ca;text-align:center;overflow-wrap:anywhere}#notice{color:#ffbc65}[hidden]{display:none!important}@media(max-width:760px){main{grid-template-columns:1fr}nav h1{font-size:23px}section{min-height:280px}}
+</style></head><body>
+<header><b>Lasercutter</b><small>Medernach Pol</small></header>
+<nav><a href="./Lasercutter.html">← Startsäit</a><h1>03 / Stickerei</h1></nav>
+<p>Digitaliséier einfaarweg Logoen, Schrëften oder Silhouetten als Brother-Stickdatei. Däi Bild bleift op dësem Apparat.</p>
+<main><aside>
+<input hidden id="file" type="file" accept=".png,.jpg,.jpeg,.webp,.svg,image/png,image/jpeg,image/webp,image/svg+xml">
+<button id="pick">＋ Bild auswielen</button>
+<label>Stickrahmen<select id="hoop"><option value="100,100">100 × 100 mm</option><option value="130,180">130 × 180 mm</option><option value="180,130">180 × 130 mm</option></select></label>
+<label>Bildbreet (mm)<input type="number" id="width" min="5" max="180" step=".1" value="60"></label>
+<label>Schwellwäert <output id="thresholdValue">128</output><input type="range" id="threshold" min="1" max="254" value="128"></label>
+<label><input type="checkbox" id="invert"> Hell Fläche stécken</label>
+<label>Reienofstand (mm)<input id="spacing" type="number" value="0.5" min=".4" max="1.2" step=".1"></label>
+<label>Max. Stichlängt (mm)<input id="length" type="number" value="3" min="1" max="4" step=".1"></label>
+<label>Fuedemfaarf<select id="color"><option value="20">Schwaarz</option><option value="29">Wäiss</option><option value="5">Rout</option><option value="2">Blo</option><option value="54">Gréng</option><option value="13">Giel</option></select></label>
+<label><input type="checkbox" id="jumps"> Sprangstéch weisen</label>
+<button id="save" disabled>PES eroflueden ↓</button>
+<p>PES v1 · 1 Faarf · horizontal Fëllstéch. D'Stéchdatei ass fir einfach Motiver; keng automatesch Satin-Kolonnen, Ënnerlag oder Zuchkompensatioun.</p>
+</aside><section id="zone"><canvas id="view" hidden></canvas><div id="message" role="status">Zéi däi Logo heihinner oder wiel eng Datei.<br><small>PNG · JPG · WEBP · SVG</small></div><p id="notice"></p></section></main>
+<div class="stats" id="stats" hidden><span id="size"></span><span id="count"></span><span id="jumpCount"></span></div>
+<p>Kontrolléier d’Virschau, de Stickrahmen an d’Stéch op der Maschinn. Maach als éischt eng Teststickerei mat passendem Vlies. Bei komplizéierte Motiver recommandéiert sech eng Sticksoftware wéi Ink/Stitch.</p>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const colors={20:'#000000',29:'#f0f0f0',5:'#ed171f',2:'#0a55a3',54:'#00673e',13:'#ffff00'};
+let image=null,filename='logo',design=null,timer,seq=0;
+const source=document.createElement('canvas'),sctx=source.getContext('2d',{willReadFrequently:true}),view=$('view'),ctx=view.getContext('2d');
+$('pick').onclick=()=>$('file').click();
+$('file').onchange=e=>load(e.target.files[0]);
+document.addEventListener('dragover',e=>e.preventDefault());
+document.addEventListener('drop',e=>{e.preventDefault();load(e.dataTransfer.files[0])});
+async function load(file){
+ if(!file)return;
+ const token=++seq;$('file').value='';image=null;reset('Bild gëtt gelueden …');
+ const url=URL.createObjectURL(file);
+ try{
+  const img=new Image();img.src=url;await img.decode();
+  if(token!==seq)return;
+  if(!img.naturalWidth||!img.naturalHeight)throw Error('Dëst Bild huet keng gëlteg Moossen.');
+  image=img;filename=file.name.replace(/\.[^.]+$/,'')||'logo';convert();
+ }catch(e){if(token===seq)reset('Dëst Bild konnt net geluede ginn. Probéier PNG, JPG oder SVG.')}
+ finally{URL.revokeObjectURL(url)}
+}
+function reset(message){design=null;$('save').disabled=true;$('view').hidden=true;$('stats').hidden=true;$('message').textContent=message;$('notice').textContent=''}
+for(const id of ['width','threshold','invert','spacing','length','hoop','color']){
+ $(id).addEventListener('input',()=>{$('thresholdValue').value=$('threshold').value;$('save').disabled=true;clearTimeout(timer);timer=setTimeout(convert,120)});
+}
+$('jumps').onchange=draw;
+// One grid cell = 0.1 mm. Each row is converted into contiguous runs.
+// A jump is used when a connection would cross empty pixels.
+function digitize(mask,w,h,step,maxStitch){
+ const cmds=[];let x0=0,y0=0,previous=null;
+ const point=(x,y,jump=false)=>{
+  const X=Math.round(x-w/2),Y=Math.round(y-h/2);if(!jump&&cmds.length&&X===x0&&Y===y0&&!cmds[cmds.length-1].jump)return;
+  if(cmds.length>=55000)throw Error('Ze vill Stéch. Maach d’Motiv méi kleng oder erhéich de Reienofstand.');
+  cmds.push({x:X,y:Y,jump});x0=X;y0=Y;
+ };
+ const inside=(a,b)=>{
+  const n=Math.max(Math.abs(a[0]-b[0]),Math.abs(a[1]-b[1]));
+  for(let i=0;i<=n;i++){const t=n?i/n:0,x=Math.round(a[0]+(b[0]-a[0])*t),y=Math.round(a[1]+(b[1]-a[1])*t);if(!mask[y*w+x])return false}return true;
+ };
+ const line=(a,b)=>{const n=Math.max(1,Math.ceil(Math.hypot(b[0]-a[0],b[1]-a[1])/maxStitch));for(let i=1;i<=n;i++)point(a[0]+(b[0]-a[0])*i/n,a[1]+(b[1]-a[1])*i/n)};
+ const tie=(a,b)=>{const d=Math.hypot(b[0]-a[0],b[1]-a[1]);if(d<8)return;const t=Math.min(5/d,.5),p=[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t];line(a,p);line(p,a)};
+ let omitted=0;
+ for(let y=Math.floor(step/2),row=0;y<h;y+=step,row++){
+  const runs=[];let start=-1;
+  for(let x=0;x<=w;x++){
+   if(x<w&&mask[y*w+x]){if(start<0)start=x}
+   else if(start>=0){if(x-start>=8)runs.push([start,x-1]);else omitted++;start=-1}
+  }
+  if(row%2)runs.reverse();
+  for(const [l,r] of runs){
+   const a=[row%2?r:l,y],b=[row%2?l:r,y];
+   if(previous&&Math.hypot(previous.end[0]-a[0],previous.end[1]-a[1])<=maxStitch&&inside(previous.end,a)){line(previous.end,a)}
+   else{
+    if(previous)tie(previous.end,previous.start);
+    point(a[0],a[1],true);point(a[0],a[1]);tie(a,b);
+   }
+   line(a,b);previous={start:a,end:b};
+  }
+ }
+ if(previous)tie(previous.end,previous.start);
+ return {cmds,omitted};
+}
+function convert(){
+ if(!image)return;
+ reset('');
+ try{
+  if(!['width','spacing','length'].every(k=>$(k).checkValidity()&&$(k).value!==''))throw Error('Kontrolléier d’Breet, de Reienofstand an d’Stichlängt.');
+  const [hw,hh]=$('hoop').value.split(',').map(Number),w=Math.round(+$('width').value*10),h=Math.max(1,Math.round(w*image.naturalHeight/image.naturalWidth));
+  if(w>hw*10||h>hh*10)throw Error('D’Bild ass ze grouss fir dëse Stickrahmen. Reduzéier d’Breet.');
+  source.width=w;source.height=h;sctx.clearRect(0,0,w,h);sctx.imageSmoothingQuality='high';sctx.drawImage(image,0,0,w,h);
+  const rgba=sctx.getImageData(0,0,w,h).data,mask=new Uint8Array(w*h),threshold=+$('threshold').value,inv=$('invert').checked;
+  for(let i=0;i<mask.length;i++){const j=i*4,g=.299*rgba[j]+.587*rgba[j+1]+.114*rgba[j+2];mask[i]=rgba[j+3]>=128&&(inv?g>=threshold:g<threshold)}
+  const {cmds,omitted}=digitize(mask,w,h,Math.round(+$('spacing').value*10),Math.round(+$('length').value*10));
+  if(!cmds.length)throw Error('Keng Stéch fonnt. Änner de Schwellwäert oder wiel e méi grousst Motiv.');
+  const stitched=cmds.filter(p=>!p.jump),jumps=cmds.length-stitched.length;
+  const bounds=extent(cmds);design={cmds,stitched,jumps,bounds,w,h,hw,hh,color:+$('color').value};
+  $('size').textContent='Motiv: '+((bounds.r-bounds.l)/10).toFixed(1)+' × '+((bounds.b-bounds.t)/10).toFixed(1)+' mm';
+  $('count').textContent=stitched.length.toLocaleString('de-LU')+' Stéch';$('jumpCount').textContent=jumps+' Sprangstéch';
+  $('stats').hidden=false;$('notice').textContent=(omitted?'Ganz kleng Fläche goufen ewechgelooss. ':'')+(jumps>30?'Vill Sprangstéch: kontrolléier d’Fuedemweeër.':'');
+  $('message').textContent='Stickvirschau · '+filename;draw();$('save').disabled=false;
+ }catch(e){reset(e.message)}
+}
+function extent(points){const b={l:Infinity,t:Infinity,r:-Infinity,b:-Infinity};for(const p of points){b.l=Math.min(b.l,p.x);b.r=Math.max(b.r,p.x);b.t=Math.min(b.t,p.y);b.b=Math.max(b.b,p.y)}return b}
+function draw(){
+ if(!design)return;
+ const {hw,hh,cmds,color}=design,k=750/Math.max(hw,hh);
+ view.width=Math.round(hw*k+40);view.height=Math.round(hh*k+40);ctx.fillStyle='#243338';ctx.fillRect(0,0,view.width,view.height);
+ ctx.save();ctx.translate(view.width/2,view.height/2);ctx.scale(k/10,k/10);ctx.fillStyle='#e3ded2';if(color===29)ctx.fillStyle='#5e6868';ctx.fillRect(-hw*5,-hh*5,hw*10,hh*10);
+ ctx.strokeStyle='#879e96';ctx.lineWidth=1.5;ctx.strokeRect(-hw*5,-hh*5,hw*10,hh*10);
+ ctx.strokeStyle='#aaa';ctx.lineWidth=.6;ctx.beginPath();ctx.moveTo(-hw*5,0);ctx.lineTo(hw*5,0);ctx.moveTo(0,-hh*5);ctx.lineTo(0,hh*5);ctx.stroke();
+ let prev={x:0,y:0};
+ for(const p of cmds){
+  if(!p.jump||$('jumps').checked){ctx.strokeStyle=p.jump?'#d47533':colors[color];ctx.lineWidth=p.jump?1:2.1;ctx.setLineDash(p.jump?[4,4]:[]);ctx.beginPath();ctx.moveTo(prev.x,prev.y);ctx.lineTo(p.x,p.y);ctx.stroke()}
+  prev=p;
+ }
+ ctx.restore();view.hidden=false;
+}
+// PES v1 contains an embedded 512-byte PEC header, relative stitches and previews.
+// Format reference: https://github.com/EmbroidePy/pyembroidery (MIT),
+// PesWriter/PecWriter. Implementation restricted to a single thread.
+function pes(d,name){
+ const out=[],c=d.color,B=d.bounds,ww=B.r-B.l,hh=B.b-B.t;
+ const u8=n=>out.push(n&255),u16=n=>{u8(n);u8(n>>8)},u24=n=>{u16(n);u8(n>>16)},u32=n=>{u16(n);u16(n>>16)};
+ const bytes=arr=>{for(const n of arr)u8(n)},str=s=>{for(const ch of s)u8(ch.charCodeAt(0))},fill=(n,v=0)=>{for(let i=0;i<n;i++)u8(v)};
+ const patch=(at,n,len)=>{for(let i=0;i<len;i++)out[at+i]=(n>>>(8*i))&255};
+ const f32=n=>{const a=new ArrayBuffer(4);new DataView(a).setFloat32(0,n,true);bytes(new Uint8Array(a))};
+ // Group stitches for the PES editable sewing-object block.
+ const blocks=[];let prev={x:0,y:0},run=[];
+ for(const p of d.cmds){if(p.jump){if(run.length){blocks.push({flag:0,points:run});run=[]}blocks.push({flag:1,points:[prev,p]})}else run.push(p);prev=p}
+ if(run.length)blocks.push({flag:0,points:run});
+ str('#PES0001');u32(0);u16(1);u16(d.hw===100&&d.hh===100?0:1);u16(1);u16(65535);u16(0);
+ u16(7);str('CEmbOne');fill(16);[1,0,0,1,1000-ww/2,1000+hh/2].forEach(f32);[1,0,0,ww,hh].forEach(u16);fill(8);u16(blocks.length);u16(65535);u16(0);u16(7);str('CSewSeg');
+ blocks.forEach((b,i)=>{if(i)u16(0x8003);u16(b.flag);u16(c);u16(b.points.length);for(const p of b.points){u16(p.x-B.l);u16(p.y-B.b)}});
+ u16(1);u16(0);u16(c);u16(0);u16(0);
+ patch(8,out.length,4);const pecStart=out.length;
+ const safe=name.replace(/[^A-Za-z0-9 _-]/g,'').slice(0,8)||'Logo';
+ str('LA:'+safe.padEnd(16,' ')+'\r');fill(12,32);bytes([255,0,6,38]);fill(12,32);bytes([0,c]);fill(462,32);
+ if(out.length-pecStart!==512)throw Error('PEC header invalid');
+ const blockStart=out.length;u16(0);u24(0);bytes([0x31,0xff,0xf0]);[ww,hh,480,432].forEach(u16);
+ function axis(v,flag){if(!flag&&v>=-63&&v<=62){u8(v&127)}else{const packed=(v&4095)|0x8000|(flag<<8);u8(packed>>8);u8(packed)}}
+ prev={x:0,y:0};let first=true;
+ for(const p of d.cmds){
+  const dx=p.x-prev.x,dy=p.y-prev.y;
+  // Split travel moves into small jumps (at most 12 mm each).
+  if(p.jump){
+   const n=Math.max(1,Math.ceil(Math.hypot(dx,dy)/120));let x=0,y=0;
+   for(let i=1;i<=n;i++){const X=Math.round(dx*i/n),Y=Math.round(dy*i/n),flag=first||i>1?0x10:0x20;axis(X-x,flag);axis(Y-y,flag);x=X;y=Y}
+  }else{axis(dx,0);axis(dy,0)}
+  prev=p;first=false;
+ }
+ bytes([255,0]);patch(blockStart+2,out.length-blockStart,3);
+ // PEC thumbnail, 48 x 38, one for whole design and one for the color.
+ const icon=new Uint8Array(228),scale=Math.min(40/Math.max(1,ww),30/Math.max(1,hh));
+ function dot(x,y){x=Math.max(0,Math.min(47,Math.round(24+(x-(B.l+B.r)/2)*scale)));y=Math.max(0,Math.min(37,Math.round(19+(y-(B.t+B.b)/2)*scale)));icon[y*6+(x>>3)]|=1<<(x%8)}
+ prev={x:0,y:0};for(const p of d.cmds){if(!p.jump){const n=Math.max(1,Math.ceil(Math.hypot(p.x-prev.x,p.y-prev.y)*scale));for(let i=0;i<=n;i++)dot(prev.x+(p.x-prev.x)*i/n,prev.y+(p.y-prev.y)*i/n)}prev=p}
+ bytes(icon);bytes(icon);return Uint8Array.from(out);
+}
+$('save').onclick=()=>{
+ if(!design)return;
+ const data=pes(design,filename),a=document.createElement('a');
+ a.href=URL.createObjectURL(new Blob([data],{type:'application/octet-stream'}));a.download=filename+'_stick.pes';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000);
+};
+</script></body></html>
