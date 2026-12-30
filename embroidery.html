@@ -7,26 +7,26 @@
 <nav><a href="./Lasercutter.html">← Startsäit</a><h1>03 / Stickerei</h1></nav>
 <p>Digitaliséier einfaarweg Logoen, Schrëften oder Silhouetten als Brother-Stickdatei. Däi Bild bleift op dësem Apparat.</p>
 <main><aside>
-<input hidden id="file" type="file" accept=".png,.jpg,.jpeg,.webp,.svg,image/png,image/jpeg,image/webp,image/svg+xml">
-<button id="pick">＋ Bild auswielen</button>
+<input hidden id="file" type="file" accept=".png,.jpg,.jpeg,.webp,.svg,.dxf,application/dxf,application/x-dxf,image/png,image/jpeg,image/webp,image/svg+xml">
+<button id="pick">＋ Bild / DXF auswielen</button>
 <label>Stickrahmen<select id="hoop"><option value="100,100">100 × 100 mm</option><option value="130,180">130 × 180 mm</option><option value="180,130">180 × 130 mm</option></select></label>
 <label>Bildbreet (mm)<input type="number" id="width" min="5" max="180" step=".1" value="60"></label>
-<label>Schwellwäert <output id="thresholdValue">128</output><input type="range" id="threshold" min="1" max="254" value="128"></label>
+<div id="dxfOptions" hidden><label>DXF-Stichart<select id="dxfMode"><option value="outline">Konturen · Lafstéch</option><option value="fill">Flächen + oppe Konturen</option></select></label><p id="dxfInfo"></p></div><label>Schwellwäert <output id="thresholdValue">128</output><input type="range" id="threshold" min="1" max="254" value="128"></label>
 <label><input type="checkbox" id="invert"> Hell Fläche stécken</label>
 <label>Reienofstand (mm)<input id="spacing" type="number" value="0.5" min=".4" max="1.2" step=".1"></label>
 <label>Max. Stichlängt (mm)<input id="length" type="number" value="3" min="1" max="4" step=".1"></label>
 <label>Fuedemfaarf<select id="color"><option value="20">Schwaarz</option><option value="29">Wäiss</option><option value="5">Rout</option><option value="2">Blo</option><option value="54">Gréng</option><option value="13">Giel</option></select></label>
 <label><input type="checkbox" id="jumps"> Sprangstéch weisen</label>
 <button id="save" disabled>PES eroflueden ↓</button>
-<p>PES v1 · 1 Faarf · horizontal Fëllstéch. D'Stéchdatei ass fir einfach Motiver; keng automatesch Satin-Kolonnen, Ënnerlag oder Zuchkompensatioun.</p>
-</aside><section id="zone"><canvas id="view" hidden></canvas><div id="message" role="status">Zéi däi Logo heihinner oder wiel eng Datei.<br><small>PNG · JPG · WEBP · SVG</small></div><p id="notice"></p></section></main>
+<p>PES v1 · 1 Faarf · Fëllstéch oder DXF-Lafstéch. D'Stéchdatei ass fir einfach Motiver; keng automatesch Satin-Kolonnen, Ënnerlag oder Zuchkompensatioun.</p>
+</aside><section id="zone"><canvas id="view" hidden></canvas><div id="message" role="status">Zéi däi Logo heihinner oder wiel eng Datei.<br><small>PNG · JPG · WEBP · SVG · DXF</small></div><p id="notice"></p></section></main>
 <div class="stats" id="stats" hidden><span id="size"></span><span id="count"></span><span id="jumpCount"></span></div>
 <p>Kontrolléier d’Virschau, de Stickrahmen an d’Stéch op der Maschinn. Maach als éischt eng Teststickerei mat passendem Vlies. Bei komplizéierte Motiver recommandéiert sech eng Sticksoftware wéi Ink/Stitch.</p>
 <script>
 'use strict';
 const $=id=>document.getElementById(id);
 const colors={20:'#000000',29:'#f0f0f0',5:'#ed171f',2:'#0a55a3',54:'#00673e',13:'#ffff00'};
-let image=null,filename='logo',design=null,timer,seq=0;
+let image=null,dxf=null,filename='logo',design=null,timer,seq=0;
 const source=document.createElement('canvas'),sctx=source.getContext('2d',{willReadFrequently:true}),view=$('view'),ctx=view.getContext('2d');
 $('pick').onclick=()=>$('file').click();
 $('file').onchange=e=>load(e.target.files[0]);
@@ -34,7 +34,10 @@ document.addEventListener('dragover',e=>e.preventDefault());
 document.addEventListener('drop',e=>{e.preventDefault();load(e.dataTransfer.files[0])});
 async function load(file){
  if(!file)return;
- const token=++seq;$('file').value='';image=null;reset('Bild gëtt gelueden …');
+ const token=++seq;$('file').value='';image=null;dxf=null;$('dxfOptions').hidden=true;$('threshold').disabled=false;$('invert').disabled=false;$('width').min='5';reset('Datei gëtt gelueden …');
+ if(/\.dxf$/i.test(file.name)){
+  try{if(file.size>15000000)throw Error('DXF-Datei ze grouss (max. 15 MB).');const parsed=parseDXF(await file.text());if(token!==seq)return;dxf=parsed;filename=file.name.replace(/\.dxf$/i,'')||'logo';$('dxfOptions').hidden=false;$('threshold').disabled=true;$('invert').disabled=true;$('width').min='.1';const [hw,hh]=$('hoop').value.split(',').map(Number),original=dxf.dx*dxf.factor,fit=Math.min(hw-1,(hh-1)*dxf.dx/dxf.dy),scaled=Math.max(.1,Math.floor(Math.min(original,fit)*10)/10);$('width').value=scaled;$('dxfInfo').textContent=dxf.paths.length+' Konturen · '+(dxf.unitKnown?'Originalmoossen':'Eenheet net uginn (mm ugeholl)')+': '+original.toFixed(2)+' × '+(dxf.dy*dxf.factor).toFixed(2)+' mm'+(scaled<original-.11?' · op de Rahmen verkleinert':'');convert();}catch(e){if(token===seq)reset(e.message)}return;
+ }
  const url=URL.createObjectURL(file);
  try{
   const img=new Image();img.src=url;await img.decode();
@@ -45,10 +48,120 @@ async function load(file){
  finally{URL.revokeObjectURL(url)}
 }
 function reset(message){design=null;$('save').disabled=true;$('view').hidden=true;$('stats').hidden=true;$('message').textContent=message;$('notice').textContent=''}
-for(const id of ['width','threshold','invert','spacing','length','hoop','color']){
+for(const id of ['width','threshold','invert','spacing','length','hoop','color','dxfMode']){
  $(id).addEventListener('input',()=>{$('thresholdValue').value=$('threshold').value;$('save').disabled=true;clearTimeout(timer);timer=setTimeout(convert,120)});
 }
 $('jumps').onchange=draw;
+
+// ASCII DXF model-space import: line entities, polylines (including bulges),
+// circular/elliptical arcs, and circles. Unsupported geometry is reported.
+function parseDXF(text){
+ if(text.startsWith('AutoCAD Binary DXF'))throw Error('Binär DXF gëtt net ënnerstëtzt. Späicher als ASCII DXF.');
+ const lines=text.replace(/^\uFEFF/,'').split(/\r\n|\n|\r/),pairs=[];
+ for(let i=0;i+1<lines.length;i+=2){const n=lines[i].trim();if(!/^\d+$/.test(n)){if(!n&&lines.slice(i).every(s=>!s.trim()))break;throw Error('Ongëlteg ASCII DXF-Datei.')}pairs.push([+n,lines[i+1].trim()]);}
+ let units=0,section='',found=false,entities=[],current=null;
+ for(let i=0;i<pairs.length;i++){
+  const [g,v]=pairs[i];
+  if(g===9&&v==='$INSUNITS'&&pairs[i+1]?.[0]===70)units=+pairs[i+1][1];
+  if(g===0&&v==='SECTION'){section=pairs[i+1]?.[1]||'';if(section==='ENTITIES')found=true;current=null;continue}
+  if(g===0&&v==='ENDSEC'){section='';current=null;continue}
+  if(section!=='ENTITIES')continue;
+  if(g===0){current={type:v,fields:[]};entities.push(current)}else if(current)current.fields.push([g,v]);
+ }
+ if(!found)throw Error('Keng ENTITIES-Sektioun an dëser DXF-Datei.');
+ const paths=[],unsupported=new Set();let vertices=0;
+ const num=(f,k,def=NaN)=>{const a=f.find(p=>p[0]===k);return a?Number(a[1]):def};
+ const pt=(f,k=10)=>[num(f,k),num(f,k+10)];
+ const add=(pts,closed=false)=>{
+  if(pts.length<2||pts.some(p=>!p.every(Number.isFinite)))throw Error('Ongëlteg Koordinaten an der DXF-Datei.');
+  vertices+=pts.length;if(vertices>250000||paths.length>=10000)throw Error('DXF ze komplex. Vereinfache d’Zeechnung.');
+  paths.push({pts,closed});
+ };
+ const sweep=(start,end,full=false)=>{const d=end-start;if(!Number.isFinite(d))return NaN;return full||Math.abs(d)>=2*Math.PI-1e-8?2*Math.PI:((d%(2*Math.PI))+2*Math.PI)%(2*Math.PI)};
+ const arc=(cx,cy,rx,ry,rot,start,delta)=>{
+  if(![cx,cy,rx,ry,rot,start,delta].every(Number.isFinite)||rx<=0||ry<=0||delta<=0)throw Error('Ongëlteg Krees- oder Bousemoossen.');
+  const n=Math.max(2,Math.ceil(delta/(Math.PI/90))),out=[];
+  for(let i=0;i<=n;i++){const a=start+delta*i/n,x=rx*Math.cos(a),y=ry*Math.sin(a);out.push([cx+x*Math.cos(rot)-y*Math.sin(rot),cy+x*Math.sin(rot)+y*Math.cos(rot)])}
+  return out;
+ };
+ const poly=(vs,closed)=>{
+  if(vs.length<2)return;
+  const pts=[];
+  for(let i=0;i<vs.length-(closed?0:1);i++){
+   const a=vs[i],b=vs[(i+1)%vs.length],dx=b.x-a.x,dy=b.y-a.y,len=Math.hypot(dx,dy),bulge=a.b||0;
+   if(!len)continue;
+   if(Math.abs(bulge)<1e-9){pts.push([a.x,a.y]);continue}
+   const cx=(a.x+b.x)/2-dy*(1-bulge*bulge)/(4*bulge),cy=(a.y+b.y)/2+dx*(1-bulge*bulge)/(4*bulge);
+   const ang=Math.atan2(a.y-cy,a.x-cx),delta=4*Math.atan(bulge),r=Math.hypot(a.x-cx,a.y-cy),n=Math.max(2,Math.ceil(Math.abs(delta)/(Math.PI/90)));
+   for(let j=0;j<n;j++){const t=ang+delta*j/n;pts.push([cx+r*Math.cos(t),cy+r*Math.sin(t)])}
+  }
+  if(!closed)pts.push([vs.at(-1).x,vs.at(-1).y]);if(pts.length>1)add(pts,closed);
+ };
+ for(let i=0;i<entities.length;i++){
+  const {type,fields:f}=entities[i];
+  if(num(f,67,0)===1)continue; // paper space
+  if(type==='LINE'){add([pt(f),pt(f,11)]);continue}
+  if(type==='LWPOLYLINE'){
+   const vs=[];let v;
+   for(const [g,s] of f){if(g===10){v={x:+s,y:NaN,b:0};vs.push(v)}else if(g===20&&v)v.y=+s;else if(g===42&&v)v.b=+s}
+   poly(vs,Boolean(num(f,70,0)&1));continue;
+  }
+  if(type==='POLYLINE'){
+   const vs=[],flags=num(f,70,0);
+   while(entities[i+1]?.type==='VERTEX'){const v=entities[++i].fields;vs.push({x:num(v,10),y:num(v,20),b:num(v,42,0)})}
+   if(entities[i+1]?.type==='SEQEND')i++;
+   if(flags&(8|16|64)){unsupported.add('3D POLYLINE');continue}
+   poly(vs,Boolean(flags&1));continue;
+  }
+  if(type==='CIRCLE'||type==='ARC'){
+   const [x,y]=pt(f),r=num(f,40),s=num(f,50,0)*Math.PI/180,e=num(f,51,360)*Math.PI/180;
+   add(arc(x,y,r,r,0,s,sweep(s,e,type==='CIRCLE')),type==='CIRCLE');continue;
+  }
+  if(type==='ELLIPSE'){
+   const [x,y]=pt(f),[ax,ay]=pt(f,11),r=Math.hypot(ax,ay),s=num(f,41,0),e=num(f,42,2*Math.PI),delta=sweep(s,e);
+   add(arc(x,y,r,r*num(f,40),Math.atan2(ay,ax),s,delta),delta>=2*Math.PI-1e-8);continue;
+  }
+  if(!['SEQEND','VERTEX'].includes(type))unsupported.add(type);
+ }
+ if(!paths.length)throw Error('Keng ënnerstëtzte Konturen fonnt. Exportéier Linnen oder Polylinnen als ASCII DXF.'+(unsupported.size?' Net ënnerstëtzt: '+[...unsupported].join(', ')+'.':''));
+ let l=Infinity,r=-Infinity,b=Infinity,t=-Infinity;
+ for(const p of paths)for(const [x,y] of p.pts){l=Math.min(l,x);r=Math.max(r,x);b=Math.min(b,y);t=Math.max(t,y)}
+ const span=Math.max(r-l,t-b);if(!Number.isFinite(span)||span<=0)throw Error('DXF huet keng gëlteg Gréisst.');
+ // Snap endpoints so drawings made from separate LINE/ARC entities can fill.
+ const eps=Math.max(span*1e-7,1e-9),key=p=>Math.round((p[0]-l)/eps)+','+Math.round((p[1]-b)/eps);
+ const closed=[],open=[],index=new Map();
+ paths.forEach(p=>{if(p.closed||key(p.pts[0])===key(p.pts.at(-1))){closed.push({pts:p.pts,closed:true});return}const id=open.push(p.pts)-1;for(const end of [0,1]){const k=key(end?p.pts.at(-1):p.pts[0]);if(!index.has(k))index.set(k,[]);index.get(k).push([id,end])}});
+ const used=new Set();
+ function extend(pts){while(true){const k=key(pts.at(-1)),choices=(index.get(k)||[]).filter(([id])=>!used.has(id));if(choices.length!==1)return;const [id,end]=choices[0];used.add(id);const next=end?open[id].slice().reverse():open[id];for(let j=1;j<next.length;j++)pts.push(next[j]);if(key(pts[0])===key(pts.at(-1)))return}}
+ for(let i=0;i<open.length;i++){if(used.has(i))continue;used.add(i);const pts=open[i].slice();extend(pts);if(key(pts[0])!==key(pts.at(-1))){pts.reverse();extend(pts)}closed.push({pts,closed:key(pts[0])===key(pts.at(-1))})}
+ const factors={1:25.4,2:304.8,3:1609344,4:1,5:10,6:1000,7:1000000,8:.0000254,9:.0254,10:914.4,11:1e-7,12:1e-6,13:.001,14:100,15:10000,16:100000,17:1e12,18:1.495978707e14,19:9.460730472e18,20:3.085677581e19};
+ const dx=Math.max(r-l,span*.002),dy=Math.max(t-b,span*.002),factor=factors[units]||1;
+ return {paths:closed,l:(l+r-dx)/2,t:(t+b+dy)/2,dx,dy,factor,unitKnown:!!factors[units],unsupported:[...unsupported]};
+}
+// A DXF outline is stitched along the vector, not converted to a thin raster line.
+function dxfOutline(paths,maxStitch,w,h){
+ const cmds=[];let last=null;
+ const point=(p,jump=false)=>{const q={x:Math.round(p[0]-w/2),y:Math.round(p[1]-h/2),jump};if(!jump&&last&&!last.jump&&q.x===last.x&&q.y===last.y)return;if(cmds.length>=55000)throw Error('Ze vill Stéch. Maach d’Motiv méi einfach.');cmds.push(q);last=q};
+ function simplify(pts){const keep=new Uint8Array(pts.length);keep[0]=keep[pts.length-1]=1;const stack=[[0,pts.length-1]];while(stack.length){const [i,j]=stack.pop(),a=pts[i],b=pts[j],dx=b[0]-a[0],dy=b[1]-a[1];let max=1,best=-1;for(let k=i+1;k<j;k++){const x=pts[k][0]-a[0],y=pts[k][1]-a[1],t=Math.min(1,Math.max(0,(x*dx+y*dy)/(dx*dx+dy*dy||1))),d=(x-t*dx)**2+(y-t*dy)**2;if(d>max){best=k;max=d}}if(best>=0){keep[best]=1;stack.push([i,best],[best,j])}}return pts.filter((_,i)=>keep[i])}
+ function line(a,b){const n=Math.max(1,Math.ceil(Math.hypot(b[0]-a[0],b[1]-a[1])/maxStitch));for(let i=1;i<=n;i++)point([a[0]+(b[0]-a[0])*i/n,a[1]+(b[1]-a[1])*i/n])}
+ for(const path of paths){
+  const pts=simplify(path.closed?[...path.pts,path.pts[0]]:path.pts);if(pts.length<2)continue;
+  if(!pts.some(p=>Math.hypot(p[0]-pts[0][0],p[1]-pts[0][1])>=2))continue;
+  point(pts[0],true);point(pts[0]);for(let i=1;i<pts.length;i++)line(pts[i-1],pts[i]);
+ }
+ return cmds;
+}
+function digitizeDXF(d,w,h,step,maxStitch,fill){
+ const scale=w/d.dx,paths=d.paths.map(p=>({closed:p.closed,pts:p.pts.map(([x,y])=>[(x-d.l)*scale,(d.t-y)*scale])}));
+ if(!fill)return {cmds:dxfOutline(paths,maxStitch,w,h),omitted:0};
+ source.width=w;source.height=h;sctx.clearRect(0,0,w,h);sctx.beginPath();
+ for(const p of paths.filter(p=>p.closed)){sctx.moveTo(...p.pts[0]);for(const pt of p.pts.slice(1))sctx.lineTo(...pt);sctx.closePath()}
+ sctx.fillStyle='#000';sctx.fill('evenodd');const rgba=sctx.getImageData(0,0,w,h).data,mask=new Uint8Array(w*h);
+ for(let i=0;i<mask.length;i++)mask[i]=rgba[4*i+3]>=128;
+ const res=digitize(mask,w,h,step,maxStitch);for(const p of dxfOutline(paths.filter(p=>!p.closed),maxStitch,w,h))res.cmds.push(p);if(res.cmds.length>55000)throw Error('Ze vill Stéch. Reduzéier d’Motiv.');
+ return res;
+}
+
 // One grid cell = 0.1 mm. Each row is converted into contiguous runs.
 // A jump is used when a connection would cross empty pixels.
 function digitize(mask,w,h,step,maxStitch){
@@ -86,22 +199,27 @@ function digitize(mask,w,h,step,maxStitch){
  return {cmds,omitted};
 }
 function convert(){
- if(!image)return;
+ if(!image&&!dxf)return;
  reset('');
  try{
   if(!['width','spacing','length'].every(k=>$(k).checkValidity()&&$(k).value!==''))throw Error('Kontrolléier d’Breet, de Reienofstand an d’Stichlängt.');
-  const [hw,hh]=$('hoop').value.split(',').map(Number),w=Math.round(+$('width').value*10),h=Math.max(1,Math.round(w*image.naturalHeight/image.naturalWidth));
+  const [hw,hh]=$('hoop').value.split(',').map(Number),w=Math.round(+$('width').value*10),h=Math.max(1,Math.round(w*(dxf?dxf.dy/dxf.dx:image.naturalHeight/image.naturalWidth)));
   if(w>hw*10||h>hh*10)throw Error('D’Bild ass ze grouss fir dëse Stickrahmen. Reduzéier d’Breet.');
+  let result;
+  if(dxf)result=digitizeDXF(dxf,w,h,Math.round(+$('spacing').value*10),Math.round(+$('length').value*10),$('dxfMode').value==='fill');
+  else{
   source.width=w;source.height=h;sctx.clearRect(0,0,w,h);sctx.imageSmoothingQuality='high';sctx.drawImage(image,0,0,w,h);
   const rgba=sctx.getImageData(0,0,w,h).data,mask=new Uint8Array(w*h),threshold=+$('threshold').value,inv=$('invert').checked;
   for(let i=0;i<mask.length;i++){const j=i*4,g=.299*rgba[j]+.587*rgba[j+1]+.114*rgba[j+2];mask[i]=rgba[j+3]>=128&&(inv?g>=threshold:g<threshold)}
-  const {cmds,omitted}=digitize(mask,w,h,Math.round(+$('spacing').value*10),Math.round(+$('length').value*10));
+  result=digitize(mask,w,h,Math.round(+$('spacing').value*10),Math.round(+$('length').value*10));
+  }
+  const {cmds,omitted}=result;
   if(!cmds.length)throw Error('Keng Stéch fonnt. Änner de Schwellwäert oder wiel e méi grousst Motiv.');
   const stitched=cmds.filter(p=>!p.jump),jumps=cmds.length-stitched.length;
   const bounds=extent(cmds);design={cmds,stitched,jumps,bounds,w,h,hw,hh,color:+$('color').value};
   $('size').textContent='Motiv: '+((bounds.r-bounds.l)/10).toFixed(1)+' × '+((bounds.b-bounds.t)/10).toFixed(1)+' mm';
   $('count').textContent=stitched.length.toLocaleString('de-LU')+' Stéch';$('jumpCount').textContent=jumps+' Sprangstéch';
-  $('stats').hidden=false;$('notice').textContent=(omitted?'Ganz kleng Fläche goufen ewechgelooss. ':'')+(jumps>30?'Vill Sprangstéch: kontrolléier d’Fuedemweeër.':'');
+  $('stats').hidden=false;$('notice').textContent=(omitted?'Ganz kleng Fläche goufen ewechgelooss. ':'')+(jumps>30?'Vill Sprangstéch: kontrolléier d’Fuedemweeër. ':'')+(dxf?.unsupported.length?'Net importéiert: '+dxf.unsupported.join(', ')+'.':'');
   $('message').textContent='Stickvirschau · '+filename;draw();$('save').disabled=false;
  }catch(e){reset(e.message)}
 }
